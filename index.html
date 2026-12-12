@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OurTube - Broadcast Yourself (2013)</title>
+  <link rel="stylesheet" href="theme.css" />
+</head>
+<body>
+  <!-- Top Masthead (2013 One Channel / Hitchhiker) -->
+  <header class="yt-masthead">
+    <div class="yt-masthead-left">
+      <button id="guideToggleBtn" class="guide-toggle-btn" title="Toggle Guide">☰</button>
+      <a href="#" id="logoHome" class="yt-logo">
+        <span class="logo-our">Our</span><span class="logo-tube">Tube</span>
+      </a>
+    </div>
+
+    <form id="searchForm" class="yt-search-form">
+      <input
+        type="text"
+        id="searchInput"
+        class="yt-search-input"
+        placeholder="Search"
+        autocomplete="off"
+      />
+      <button type="submit" class="yt-search-btn" title="Search">🔍</button>
+    </form>
+
+    <div class="yt-masthead-right">
+      <button id="openUploadBtn" class="yt-btn yt-btn-default">Upload</button>
+      <div class="yt-user-badge">
+        <span class="user-avatar">TG</span>
+        <span id="connectionStatus" class="status-pill">Connecting...</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Firebase Setup Warning (auto-hides once config is added in app.js) -->
+  <div id="setupBanner" class="setup-banner hidden">
+    <strong>Public Backend Not Configured:</strong> Paste your Firebase Web Config into <code>app.js</code> so uploaded videos, views, and comments are saved publicly for everyone.
+  </div>
+
+  <!-- Main 2013 Shell: Left Guide + Main Stage -->
+  <div class="yt-shell">
+    <!-- Left Guide Sidebar -->
+    <aside id="leftGuide" class="yt-guide">
+      <nav class="guide-section">
+        <button class="guide-item active" data-filter="all">
+          <span class="guide-icon">🏠</span> Home
+        </button>
+        <button class="guide-item" data-filter="trending">
+          <span class="guide-icon">🔥</span> Popular on OurTube
+        </button>
+        <button class="guide-item" data-filter="object-shows">
+          <span class="guide-icon">📺</span> Object Shows
+        </button>
+        <button class="guide-item" data-filter="gaming">
+          <span class="guide-icon">🎮</span> Gaming &amp; Mods
+        </button>
+        <button class="guide-item" data-filter="animation">
+          <span class="guide-icon">🎬</span> Animation
+        </button>
+      </nav>
+
+      <div class="guide-divider"></div>
+
+      <div class="guide-section">
+        <div class="guide-heading">SUBSCRIPTIONS</div>
+        <button class="guide-item sub-channel" data-channel="jacknjellify">
+          <span class="sub-dot" style="background:#3ea6ff;"></span> jacknjellify
+        </button>
+        <button class="guide-item sub-channel" data-channel="carykh">
+          <span class="sub-dot" style="background:#f1c40f;"></span> carykh
+        </button>
+        <button class="guide-item sub-channel" data-channel="katyj98">
+          <span class="sub-dot" style="background:#e67e22;"></span> katyj98
+        </button>
+        <button class="guide-item sub-channel" data-channel="Teardrop Gaming">
+          <span class="sub-dot" style="background:#2ecc71;"></span> Teardrop Gaming
+        </button>
+      </div>
+
+      <div class="guide-divider"></div>
+
+      <div class="guide-footer">
+        <p>OurTube '13 Public Archive</p>
+        <p>Every upload &amp; comment is public to all visitors.</p>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <main class="yt-main">
+      <!-- HOME / FEED VIEW -->
+      <section id="homeView" class="home-view">
+        <div class="feed-header">
+          <h2 id="feedTitle">Recommended &amp; Public Uploads</h2>
+          <div class="sort-controls">
+            <label for="sortSelect">Sort by:</label>
+            <select id="sortSelect" class="yt-select">
+              <option value="newest">Date added (newest)</option>
+              <option value="views">Most viewed</option>
+              <option value="likes">Most liked</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="videoGrid" class="video-grid"></div>
+      </section>
+
+      <!-- WATCH VIEW (2013 One Channel Card Layout) -->
+      <section id="watchView" class="watch-view hidden">
+        <div class="watch-primary">
+          <!-- Video Player Box -->
+          <div id="playerContainer" class="player-box"></div>
+
+          <!-- Title, Channel, Subscribe & Views Card -->
+          <div class="yt-card watch-header-card">
+            <h1 id="watchTitle" class="watch-title">Video Title</h1>
+
+            <div class="watch-channel-row">
+              <div class="channel-left">
+                <div id="watchAvatar" class="watch-avatar">J</div>
+                <div class="channel-meta">
+                  <div id="watchAuthor" class="channel-name">Author</div>
+                  <div class="sub-box-group">
+                    <button id="subscribeBtn" class="yt-sub-btn">
+                      <span class="play-tri">▶</span> Subscribe
+                    </button>
+                    <span id="subCountBox" class="yt-sub-count">131K</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="views-right">
+                <div id="watchViews" class="watch-views-num">0 views</div>
+                <div class="sparkbar-track">
+                  <div id="sparkbarFill" class="sparkbar-fill" style="width: 95%;"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="watch-actions-bar">
+              <div class="actions-left">
+                <button class="yt-action-tab active">About</button>
+                <button id="shareBtn" class="yt-action-tab">Share</button>
+              </div>
+              <div class="actions-right">
+                <button id="likeBtn" class="yt-rate-btn">👍 <span id="likeCount">0</span></button>
+                <button id="dislikeBtn" class="yt-rate-btn">👎 <span id="dislikeCount">0</span></button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Description Card (with 2013 SHOW MORE drawer) -->
+          <div class="yt-card watch-desc-card">
+            <div id="watchPublished" class="published-date">Published on May 14, 2013</div>
+            <div id="watchDescription" class="watch-description collapsed"></div>
+            <div id="watchCategoryLine" class="watch-category-line">
+              Category: <span id="watchCategory">Entertainment</span>
+            </div>
+            <button id="showMoreBtn" class="show-more-bar">SHOW MORE</button>
+          </div>
+
+          <!-- Public Comments Card -->
+          <div class="yt-card watch-comments-card">
+            <div class="comments-header">
+              <strong>ALL COMMENTS</strong> (<span id="commentCount">0</span>)
+            </div>
+
+            <form id="commentForm" class="comment-form">
+              <input
+                type="text"
+                id="commentAuthor"
+                class="yt-input comment-name-input"
+                placeholder="Your username"
+                maxlength="32"
+                required
+              />
+              <textarea
+                id="commentText"
+                class="yt-textarea"
+                rows="2"
+                placeholder="Share your thoughts publicly..."
+                maxlength="500"
+                required
+              ></textarea>
+              <div class="comment-form-footer">
+                <button type="submit" class="yt-btn yt-btn-primary">Post</button>
+              </div>
+            </form>
+
+            <div id="commentsList" class="comments-list"></div>
+          </div>
+        </div>
+
+        <!-- Right Suggestions Sidebar -->
+        <aside class="watch-sidebar">
+          <div class="sidebar-header">Up next &amp; Suggestions</div>
+          <div id="suggestionsList" class="suggestions-list"></div>
+        </aside>
+      </section>
+    </main>
+  </div>
+
+  <!-- Public Upload Modal -->
+  <div id="uploadModal" class="modal-backdrop hidden">
+    <div class="yt-card modal-box">
+      <div class="modal-header">
+        <h3>Upload Video to OurTube (Public)</h3>
+        <button id="closeUploadBtn" class="modal-close">✕</button>
+      </div>
+
+      <form id="uploadForm" class="upload-form">
+        <label>
+          Video Title *
+          <input type="text" id="upTitle" class="yt-input" maxlength="90" placeholder="e.g., BFDIA 5c: No More Snow!" required />
+        </label>
+
+        <div class="form-row-2">
+          <label>
+            Channel Name *
+            <input type="text" id="upAuthor" class="yt-input" maxlength="32" placeholder="e.g., jacknjellify" required />
+          </label>
+          <label>
+            Category
+            <select id="upCategory" class="yt-select">
+              <option value="object-shows">Object Shows</option>
+              <option value="gaming">Gaming &amp; Mods</option>
+              <option value="animation">Animation</option>
+              <option value="music">Music</option>
+            </select>
+          </label>
+        </div>
+
+        <label>
+          Video URL (.mp4 / .webm or YouTube link) *
+          <input type="url" id="upVideoUrl" class="yt-input" placeholder="https://www.youtube.com/watch?v=... or https://.../video.mp4" required />
+        </label>
+
+        <label>
+          Thumbnail URL (optional — auto-detects YouTube thumbnails!)
+          <input type="url" id="upThumbUrl" class="yt-input" placeholder="https://..." />
+        </label>
+
+        <label>
+          Description
+          <textarea id="upDesc" class="yt-textarea" rows="3" maxlength="1000" placeholder="Write a classic 2013 description..."></textarea>
+        </label>
+
+        <div class="modal-actions">
+          <button type="button" id="cancelUploadBtn" class="yt-btn yt-btn-default">Cancel</button>
+          <button type="submit" class="yt-btn yt-btn-primary">Publish Publicly</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
