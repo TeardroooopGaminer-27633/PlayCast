@@ -1,88 +1,19 @@
 import PocketBase from "https://cdn.jsdelivr.net/npm/pocketbase@0.29.0/dist/pocketbase.es.mjs";
 
 // =========================================================
-// 1. PASTE YOUR POCKETBASE SERVER URL HERE
-//    Example: "https://ourtube.pockethost.io" or "http://127.0.0.1:8090"
+// 1. CONFIGURE POCKETBASE & DISQUS
 // =========================================================
 const POCKETBASE_URL = "http://127.0.0.1:8090";
 
-// =========================================================
-// 2. CLASSIC BFDI / 2013 SEED VIDEOS (Shown immediately)
-// =========================================================
-const SEED_VIDEOS = [
-  {
-    id: "seed-bfdia-5c",
-    title: "BFDIA 5c: No More Snow!",
-    author: "jacknjellify",
-    subs: "3,657,165",
-    category: "object-shows",
-    duration: "6:14",
-    views: 15672007,
-    likes: 79400,
-    dislikes: 1120,
-    publishedText: "Published on Apr 14, 2013",
-    videoUrl: "https://www.youtube.com/watch?v=YrsRLT3u0Cg",
-    thumbnailUrl: "https://i.ytimg.com/vi/YrsRLT3u0Cg/hqdefault.jpg",
-    description:
-      "There used to be snow, but now there isn't.\n\nMusic by Kevin MacLeod (http://incompetech.com), licensed under Creative Commons: By Attribution 3.0"
-  },
-  {
-    id: "seed-messing-bfdi-2",
-    title: "Messing with BFDI 2",
-    author: "katyj98",
-    subs: "131K",
-    category: "gaming",
-    duration: "5:42",
-    views: 2911548,
-    likes: 18400,
-    dislikes: 340,
-    publishedText: "Published on May 14, 2016",
-    videoUrl: "https://www.youtube.com/watch?v=7Au7BMvDI0M",
-    thumbnailUrl: "https://i.ytimg.com/vi/7Au7BMvDI0M/hqdefault.jpg",
-    description:
-      "All scenes are done in Algodoo v2.1 - http://www.algodoo.com\nTesting out custom BFDI physics contraptions!"
-  },
-  {
-    id: "seed-bfdia-5d",
-    title: "BFDIA 5d: It's a Monster",
-    author: "jacknjellify",
-    subs: "3,657,165",
-    category: "object-shows",
-    duration: "10:37",
-    views: 18420910,
-    likes: 94200,
-    dislikes: 1450,
-    publishedText: "Published on Jun 12, 2013",
-    videoUrl: "https://www.youtube.com/watch?v=4q77333e0I8",
-    thumbnailUrl: "https://i.ytimg.com/vi/4q77333e0I8/hqdefault.jpg",
-    description:
-      "Welcome to the Evil Forest! Who will reach Yoyle Mountain first?"
-  },
-  {
-    id: "seed-carykh-timetravel",
-    title: "Cary teaches you how to time travel",
-    author: "carykh",
-    subs: "842K",
-    category: "animation",
-    duration: "2:45",
-    views: 5510320,
-    likes: 142000,
-    dislikes: 980,
-    publishedText: "Published on Aug 22, 2013",
-    videoUrl: "https://www.youtube.com/watch?v=pS_5h-n73L8",
-    thumbnailUrl: "https://i.ytimg.com/vi/pS_5h-n73L8/hqdefault.jpg",
-    description:
-      "First rule of time travel: don't break the timeline."
-  }
-];
+// Replace with your Disqus shortname (from disqus.com -> Create a site)
+const DISQUS_SHORTNAME = "";
 
 // =========================================================
-// 3. APP STATE (Zero localStorage)
+// 2. APP STATE (Zero localStorage, zero seed videos)
 // =========================================================
 let pb = null;
 let isBackendReady = false;
 let publicVideos = [];
-let currentComments = [];
 
 let activeFilter = "all";
 let activeChannel = null;
@@ -91,15 +22,39 @@ let sortBy = "newest";
 let activeVideoId = null;
 let subscribedChannels = new Set();
 
+const SWF_PLACEHOLDER_THUMB =
+  "data:image/svg+xml;utf8," +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" viewBox="0 0 320 180">
+      <rect width="320" height="180" fill="#1b1012"/>
+      <rect x="115" y="45" width="90" height="90" rx="14" fill="#cc181e"/>
+      <text x="160" y="103" font-family="Arial,sans-serif" font-size="38" font-weight="bold" fill="#ffffff" text-anchor="middle">SWF</text>
+      <text x="160" y="158" font-family="Arial,sans-serif" font-size="12" fill="#cccccc" text-anchor="middle">Flash Player (Ruffle)</text>
+    </svg>`
+  );
+
 // =========================================================
-// 4. HELPERS
+// 3. HELPERS
 // =========================================================
 function extractYouTubeId(url) {
   if (!url) return null;
-  const regExp =
-    /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/;
-  const match = url.match(regExp);
+  const match = url.match(
+    /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/
+  );
   return match ? match[1] : null;
+}
+
+function isSwfMedia(video) {
+  const fileCheck = (video.mediaFile || "").toLowerCase().endsWith(".swf");
+  const urlCheck = (video.videoUrl || "").split("?")[0].toLowerCase().endsWith(".swf");
+  return fileCheck || urlCheck;
+}
+
+function getPlayableSource(video) {
+  if (video.mediaFile && isBackendReady && pb) {
+    return pb.files.getURL(video, video.mediaFile);
+  }
+  return video.videoUrl || "";
 }
 
 function formatNumber(num) {
@@ -114,17 +69,15 @@ function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
-function getAllVideos() {
-  return [...publicVideos, ...SEED_VIDEOS];
-}
-
 function getFilteredVideos() {
-  let list = getAllVideos();
+  let list = [...publicVideos];
 
   if (activeChannel) {
     list = list.filter(
       (v) => v.author.toLowerCase() === activeChannel.toLowerCase()
     );
+  } else if (activeFilter === "flash-swf") {
+    list = list.filter((v) => v.category === "flash-swf" || isSwfMedia(v));
   } else if (activeFilter !== "all" && activeFilter !== "trending") {
     list = list.filter((v) => v.category === activeFilter);
   }
@@ -149,20 +102,11 @@ function getFilteredVideos() {
 }
 
 // =========================================================
-// 5. POCKETBASE INITIALIZATION & REALTIME SYNC
+// 4. POCKETBASE INITIALIZATION & REALTIME SYNC
 // =========================================================
 async function initBackend() {
   const statusEl = document.getElementById("connectionStatus");
   const bannerEl = document.getElementById("setupBanner");
-
-  if (!POCKETBASE_URL) {
-    statusEl.textContent = "Preview Mode (Add PocketBase URL)";
-    bannerEl.innerHTML =
-      '<strong>Public Backend Not Configured:</strong> Paste your PocketBase URL into <code>POCKETBASE_URL</code> in <code>app.js</code> so videos &amp; comments are public to everyone.';
-    bannerEl.classList.remove("hidden");
-    renderHome();
-    return;
-  }
 
   try {
     pb = new PocketBase(POCKETBASE_URL);
@@ -170,23 +114,20 @@ async function initBackend() {
 
     await loadPublicVideos();
     isBackendReady = true;
+    bannerEl.classList.add("hidden");
     statusEl.textContent = "● PocketBase Live";
     statusEl.style.color = "#4ade80";
 
-    // Realtime subscription for public videos
     pb.collection("videos").subscribe("*", () => {
       loadPublicVideos();
-    });
-
-    // Realtime subscription for public comments
-    pb.collection("comments").subscribe("*", (e) => {
-      if (activeVideoId && e.record.videoId === activeVideoId) {
-        loadComments(activeVideoId);
-      }
     });
   } catch (err) {
     console.error("PocketBase connection failed:", err);
     statusEl.textContent = "PocketBase Offline";
+    statusEl.style.color = "#f87171";
+    bannerEl.innerHTML =
+      '<strong>PocketBase Offline:</strong> Make sure <code>pocketbase.exe serve</code> is running at <code>http://127.0.0.1:8090</code> and your <code>videos</code> collection has public API rules.';
+    bannerEl.classList.remove("hidden");
     renderHome();
   }
 }
@@ -209,6 +150,48 @@ async function loadPublicVideos() {
 }
 
 // =========================================================
+// 5. DISQUS EMBED LOADER
+// =========================================================
+function loadDisqus(video) {
+  const threadEl = document.getElementById("disqus_thread");
+  if (!threadEl) return;
+
+  if (!DISQUS_SHORTNAME) {
+    threadEl.innerHTML =
+      '<p style="color:#9e9e9e; font-size:12px;">Set <code>DISQUS_SHORTNAME</code> in <code>app.js</code> to enable Disqus comments on PlayCast.</p>';
+    return;
+  }
+
+  const pageUrl = `${window.location.origin}${window.location.pathname}?v=${encodeURIComponent(video.id)}`;
+  const pageIdentifier = `playcast-video-${video.id}`;
+  const pageTitle = video.title;
+
+  if (window.DISQUS) {
+    window.DISQUS.reset({
+      reload: true,
+      config: function () {
+        this.page.identifier = pageIdentifier;
+        this.page.url = pageUrl;
+        this.page.title = pageTitle;
+      }
+    });
+    return;
+  }
+
+  window.disqus_config = function () {
+    this.page.url = pageUrl;
+    this.page.identifier = pageIdentifier;
+    this.page.title = pageTitle;
+  };
+
+  const d = document;
+  const s = d.createElement("script");
+  s.src = `https://${encodeURIComponent(DISQUS_SHORTNAME)}.disqus.com/embed.js`;
+  s.setAttribute("data-timestamp", String(+new Date()));
+  (d.head || d.body).appendChild(s);
+}
+
+// =========================================================
 // 6. RENDERING: HOME GRID
 // =========================================================
 function renderHome() {
@@ -221,9 +204,11 @@ function renderHome() {
   const titleEl = document.getElementById("feedTitle");
 
   if (activeChannel) {
-    titleEl.textContent = `Channel: ${activeChannel}`;
+    titleEl.textContent = `Creator: ${activeChannel}`;
   } else if (searchQuery.trim()) {
     titleEl.textContent = `Search results for "${searchQuery}"`;
+  } else if (activeFilter === "flash-swf") {
+    titleEl.textContent = "Flash & SWF Uploads";
   } else {
     titleEl.textContent = "Recommended & Public Uploads";
   }
@@ -232,17 +217,23 @@ function renderHome() {
   grid.innerHTML = "";
 
   if (videos.length === 0) {
-    grid.innerHTML = `<p style="color:#9e9e9e;">No videos found. Click Upload to post one publicly!</p>`;
+    grid.innerHTML = `<p style="color:#9e9e9e;">No posts yet. Click <strong>Upload</strong> in the top right to publish a video or <code>.swf</code> file!</p>`;
     return;
   }
 
   videos.forEach((video) => {
+    const swf = isSwfMedia(video);
+    const thumb =
+      video.thumbnailUrl ||
+      (swf ? SWF_PLACEHOLDER_THUMB : "https://via.placeholder.com/320x180/111111/ffffff?text=PlayCast");
+    const badge = swf ? "SWF" : video.duration || "4:20";
+
     const card = document.createElement("div");
     card.className = "video-card";
     card.innerHTML = `
       <div class="thumb-wrap">
-        <img src="${video.thumbnailUrl || "https://via.placeholder.com/320x180/111111/ffffff?text=OurTube"}" alt="" />
-        <span class="duration-badge">${video.duration || "4:20"}</span>
+        <img src="${thumb}" alt="" />
+        <span class="duration-badge" style="${swf ? "background:#cc181e;" : ""}">${badge}</span>
       </div>
       <div class="card-title">${escapeHtml(video.title)}</div>
       <div class="card-meta">
@@ -256,14 +247,13 @@ function renderHome() {
 }
 
 // =========================================================
-// 7. RENDERING: 2013 WATCH PAGE
+// 7. RENDERING: WATCH PAGE (VIDEO + RUFFLE SWF)
 // =========================================================
 async function openVideo(videoId) {
   activeVideoId = videoId;
-  const video = getAllVideos().find((v) => v.id === videoId);
+  const video = publicVideos.find((v) => v.id === videoId);
   if (!video) return;
 
-  // Increment public view counter in PocketBase
   if (isBackendReady && video.isPublicDoc) {
     pb.collection("videos")
       .update(video.id, { "views+": 1 })
@@ -277,35 +267,64 @@ async function openVideo(videoId) {
   window.scrollTo({ top: 0, behavior: "smooth" });
 
   renderWatch(videoId, true);
-  loadComments(videoId);
+  loadDisqus(video);
+}
+
+function mountRufflePlayer(container, swfUrl) {
+  container.innerHTML = "";
+  const ruffle = window.RufflePlayer?.newest();
+  if (!ruffle) {
+    container.innerHTML = `<p style="color:#fff; padding:20px;">Ruffle failed to load. Check your internet connection for the Ruffle CDN.</p>`;
+    return;
+  }
+
+  const player = ruffle.createPlayer();
+  player.style.width = "100%";
+  player.style.height = "100%";
+  container.appendChild(player);
+
+  player.load({
+    url: swfUrl,
+    autoplay: "on",
+    unmuteOverlay: "visible",
+    backgroundColor: "#000000"
+  });
 }
 
 function renderWatch(videoId, reloadPlayer = true) {
-  const video = getAllVideos().find((v) => v.id === videoId);
+  const video = publicVideos.find((v) => v.id === videoId);
   if (!video) return;
+
+  const swf = isSwfMedia(video);
+  const sourceUrl = getPlayableSource(video);
 
   if (reloadPlayer) {
     const playerBox = document.getElementById("playerContainer");
-    const ytId = extractYouTubeId(video.videoUrl);
 
-    if (ytId) {
-      playerBox.innerHTML = `
-        <iframe
-          src="https://www.youtube.com/embed/${ytId}?autoplay=1&rel=0"
-          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-          allowfullscreen
-        ></iframe>`;
+    if (swf) {
+      mountRufflePlayer(playerBox, sourceUrl);
     } else {
-      playerBox.innerHTML = `
-        <video src="${escapeHtml(video.videoUrl)}" controls autoplay></video>`;
+      const ytId = extractYouTubeId(sourceUrl);
+      if (ytId) {
+        playerBox.innerHTML = `
+          <iframe
+            src="https://www.youtube.com/embed/${ytId}?autoplay=1&rel=0"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            allowfullscreen
+          ></iframe>`;
+      } else {
+        playerBox.innerHTML = `
+          <video src="${escapeHtml(sourceUrl)}" controls autoplay></video>`;
+      }
     }
   }
 
   document.getElementById("watchTitle").textContent = video.title;
   document.getElementById("watchAuthor").textContent = video.author;
-  document.getElementById("watchAvatar").textContent = (video.author || "U")[0].toUpperCase();
-  document.getElementById("subCountBox").textContent = video.subs || "1,337";
+  document.getElementById("watchAvatar").textContent = (video.author || "P")[0].toUpperCase();
+  document.getElementById("subCountBox").textContent = video.subs || "1,024";
   document.getElementById("watchViews").textContent = `${formatNumber(video.views)} views`;
+  document.getElementById("formatBadge").textContent = swf ? "⚡ Flash SWF (Ruffle)" : "";
 
   const likes = video.likes || 0;
   const dislikes = video.dislikes || 0;
@@ -317,7 +336,7 @@ function renderWatch(videoId, reloadPlayer = true) {
   document.getElementById("dislikeCount").textContent = formatNumber(dislikes);
 
   document.getElementById("watchPublished").textContent =
-    video.publishedText || "Published on OurTube";
+    video.publishedText || "Published on PlayCast";
   document.getElementById("watchDescription").textContent =
     video.description || "No description provided.";
   document.getElementById("watchCategory").textContent = video.category || "Entertainment";
@@ -336,16 +355,27 @@ function renderWatch(videoId, reloadPlayer = true) {
 
 function renderSuggestions(currentId) {
   const container = document.getElementById("suggestionsList");
-  const others = getAllVideos().filter((v) => v.id !== currentId);
+  const others = publicVideos.filter((v) => v.id !== currentId);
   container.innerHTML = "";
 
+  if (others.length === 0) {
+    container.innerHTML = `<p style="color:#767676; font-size:11px;">No other uploads yet.</p>`;
+    return;
+  }
+
   others.forEach((v) => {
+    const swf = isSwfMedia(v);
+    const thumb =
+      v.thumbnailUrl ||
+      (swf ? SWF_PLACEHOLDER_THUMB : "https://via.placeholder.com/160x90/111111/ffffff?text=PlayCast");
+    const badge = swf ? "SWF" : v.duration || "3:15";
+
     const item = document.createElement("div");
     item.className = "suggestion-item";
     item.innerHTML = `
       <div class="suggestion-thumb">
-        <img src="${v.thumbnailUrl || "https://via.placeholder.com/160x90/111111/ffffff?text=OurTube"}" alt="" />
-        <span class="duration-badge">${v.duration || "3:15"}</span>
+        <img src="${thumb}" alt="" />
+        <span class="duration-badge" style="${swf ? "background:#cc181e;" : ""}">${badge}</span>
       </div>
       <div class="suggestion-info">
         <div class="suggestion-title">${escapeHtml(v.title)}</div>
@@ -359,52 +389,7 @@ function renderSuggestions(currentId) {
 }
 
 // =========================================================
-// 8. PUBLIC COMMENTS (PocketBase `comments` collection)
-// =========================================================
-async function loadComments(videoId) {
-  currentComments = [];
-  renderComments();
-
-  if (!isBackendReady) return;
-
-  try {
-    const records = await pb.collection("comments").getFullList({
-      filter: pb.filter("videoId = {:vid}", { vid: videoId }),
-      sort: "-created"
-    });
-    currentComments = records;
-    renderComments();
-  } catch (err) {
-    console.error("Failed to load comments:", err);
-  }
-}
-
-function renderComments() {
-  const list = document.getElementById("commentsList");
-  document.getElementById("commentCount").textContent = currentComments.length;
-  list.innerHTML = "";
-
-  if (currentComments.length === 0) {
-    list.innerHTML = `<p style="color:#767676; font-size:12px;">No public comments yet. Be the first to comment!</p>`;
-    return;
-  }
-
-  currentComments.forEach((c) => {
-    const div = document.createElement("div");
-    div.className = "comment-item";
-    div.innerHTML = `
-      <div class="comment-meta">
-        <span class="comment-author">${escapeHtml(c.author || "Anonymous")}</span>
-        <span class="comment-date">${c.dateText || "Just now"}</span>
-      </div>
-      <div class="comment-body">${escapeHtml(c.text || "")}</div>
-    `;
-    list.appendChild(div);
-  });
-}
-
-// =========================================================
-// 9. EVENT LISTENERS
+// 8. EVENT LISTENERS
 // =========================================================
 document.addEventListener("DOMContentLoaded", () => {
   initBackend();
@@ -460,7 +445,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   document.getElementById("subscribeBtn").addEventListener("click", () => {
-    const video = getAllVideos().find((v) => v.id === activeVideoId);
+    const video = publicVideos.find((v) => v.id === activeVideoId);
     if (!video) return;
     if (subscribedChannels.has(video.author)) {
       subscribedChannels.delete(video.author);
@@ -471,7 +456,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   document.getElementById("likeBtn").addEventListener("click", () => {
-    const video = getAllVideos().find((v) => v.id === activeVideoId);
+    const video = publicVideos.find((v) => v.id === activeVideoId);
     if (!video) return;
     if (isBackendReady && video.isPublicDoc) {
       pb.collection("videos").update(video.id, { "likes+": 1 });
@@ -482,7 +467,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   document.getElementById("dislikeBtn").addEventListener("click", () => {
-    const video = getAllVideos().find((v) => v.id === activeVideoId);
+    const video = publicVideos.find((v) => v.id === activeVideoId);
     if (!video) return;
     if (isBackendReady && video.isPublicDoc) {
       pb.collection("videos").update(video.id, { "dislikes+": 1 });
@@ -492,37 +477,6 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  // Post Public Comment
-  document.getElementById("commentForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (!activeVideoId) return;
-
-    const author = document.getElementById("commentAuthor").value.trim();
-    const text = document.getElementById("commentText").value.trim();
-    if (!author || !text) return;
-
-    const dateText = new Date().toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric"
-    });
-
-    if (isBackendReady) {
-      await pb.collection("comments").create({
-        videoId: activeVideoId,
-        author,
-        text,
-        dateText
-      });
-    } else {
-      currentComments.unshift({ author, text, dateText });
-      renderComments();
-    }
-
-    document.getElementById("commentText").value = "";
-  });
-
-  // Upload Modal Controls
   const modal = document.getElementById("uploadModal");
   document.getElementById("openUploadBtn").addEventListener("click", () => {
     modal.classList.remove("hidden");
@@ -534,18 +488,26 @@ document.addEventListener("DOMContentLoaded", () => {
     modal.classList.add("hidden");
   });
 
-  // Publish Video Publicly
+  // Publish Video or .SWF File to PocketBase
   document.getElementById("uploadForm").addEventListener("submit", async (e) => {
     e.preventDefault();
 
+    const submitBtn = document.getElementById("publishSubmitBtn");
     const title = document.getElementById("upTitle").value.trim();
     const author = document.getElementById("upAuthor").value.trim();
     const category = document.getElementById("upCategory").value;
     const videoUrl = document.getElementById("upVideoUrl").value.trim();
     let thumbnailUrl = document.getElementById("upThumbUrl").value.trim();
     const description = document.getElementById("upDesc").value.trim();
+    const fileInput = document.getElementById("upMediaFile");
+    const selectedFile = fileInput.files[0];
 
-    if (!thumbnailUrl) {
+    if (!selectedFile && !videoUrl) {
+      alert("Please either choose a .swf/.mp4/.webm file OR enter a URL.");
+      return;
+    }
+
+    if (!thumbnailUrl && videoUrl) {
       const ytId = extractYouTubeId(videoUrl);
       if (ytId) {
         thumbnailUrl = `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`;
@@ -560,27 +522,54 @@ document.addEventListener("DOMContentLoaded", () => {
         year: "numeric"
       });
 
-    const newVideo = {
-      title,
-      author,
-      subs: "1,024",
-      category,
-      duration: "5:00",
-      views: 1,
-      likes: 1,
-      dislikes: 0,
-      publishedText,
-      videoUrl,
-      thumbnailUrl,
-      description
-    };
-
     if (isBackendReady) {
-      await pb.collection("videos").create(newVideo);
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Uploading...";
+
+      try {
+        const formData = new FormData();
+        formData.append("title", title);
+        formData.append("author", author);
+        formData.append("subs", "1,024");
+        formData.append("category", category);
+        formData.append("duration", selectedFile?.name.toLowerCase().endsWith(".swf") ? "SWF" : "5:00");
+        formData.append("views", "1");
+        formData.append("likes", "1");
+        formData.append("dislikes", "0");
+        formData.append("publishedText", publishedText);
+        formData.append("videoUrl", videoUrl);
+        formData.append("thumbnailUrl", thumbnailUrl);
+        formData.append("description", description);
+
+        if (selectedFile) {
+          formData.append("mediaFile", selectedFile);
+        }
+
+        await pb.collection("videos").create(formData);
+      } catch (err) {
+        console.error("Upload failed:", err);
+        alert("Upload failed—check that `mediaFile` exists in PocketBase and file size is within limits.");
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Publish to PlayCast";
+      }
     } else {
+      const objectUrl = selectedFile ? URL.createObjectURL(selectedFile) : videoUrl;
       publicVideos.unshift({
         id: "session-" + Date.now(),
-        ...newVideo
+        title,
+        author,
+        subs: "1,024",
+        category,
+        duration: selectedFile?.name.toLowerCase().endsWith(".swf") ? "SWF" : "5:00",
+        views: 1,
+        likes: 1,
+        dislikes: 0,
+        publishedText,
+        videoUrl: objectUrl,
+        mediaFile: selectedFile ? selectedFile.name : "",
+        thumbnailUrl,
+        description
       });
       renderHome();
     }
