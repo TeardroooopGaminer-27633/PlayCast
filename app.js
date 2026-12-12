@@ -1,35 +1,10 @@
-import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-import {
-  getAuth,
-  signInAnonymously,
-  onAuthStateChanged
-} from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-import {
-  getFirestore,
-  collection,
-  doc,
-  addDoc,
-  updateDoc,
-  increment,
-  onSnapshot,
-  query,
-  orderBy,
-  serverTimestamp
-} from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+import PocketBase from "https://cdn.jsdelivr.net/npm/pocketbase@0.29.0/dist/pocketbase.es.mjs";
 
 // =========================================================
-// 1. PASTE YOUR FIREBASE CONFIG HERE FOR PUBLIC SYNC
+// 1. PASTE YOUR POCKETBASE SERVER URL HERE
+//    Example: "https://ourtube.pockethost.io" or "http://127.0.0.1:8090"
 // =========================================================
-const firebaseConfig = {
-  apiKey: "",
-  authDomain: "",
-  projectId: "",
-  storageBucket: "",
-  messagingSenderId: "",
-  appId: ""
-};
-
-const APP_ID = "ourtube-2013-public";
+const POCKETBASE_URL = "http://127.0.0.1:8090";
 
 // =========================================================
 // 2. CLASSIC BFDI / 2013 SEED VIDEOS (Shown immediately)
@@ -104,11 +79,10 @@ const SEED_VIDEOS = [
 // =========================================================
 // 3. APP STATE (Zero localStorage)
 // =========================================================
-let db = null;
-let isFirebaseReady = false;
+let pb = null;
+let isBackendReady = false;
 let publicVideos = [];
 let currentComments = [];
-let unsubscribeComments = null;
 
 let activeFilter = "all";
 let activeChannel = null;
@@ -130,6 +104,14 @@ function extractYouTubeId(url) {
 
 function formatNumber(num) {
   return Number(num || 0).toLocaleString("en-US");
+}
+
+function escapeHtml(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 function getAllVideos() {
@@ -167,59 +149,63 @@ function getFilteredVideos() {
 }
 
 // =========================================================
-// 5. FIREBASE INITIALIZATION
+// 5. POCKETBASE INITIALIZATION & REALTIME SYNC
 // =========================================================
-function initBackend() {
+async function initBackend() {
   const statusEl = document.getElementById("connectionStatus");
   const bannerEl = document.getElementById("setupBanner");
 
-  if (!firebaseConfig.apiKey || !firebaseConfig.projectId) {
-    statusEl.textContent = "Preview Mode (Add Firebase Keys)";
+  if (!POCKETBASE_URL) {
+    statusEl.textContent = "Preview Mode (Add PocketBase URL)";
+    bannerEl.innerHTML =
+      '<strong>Public Backend Not Configured:</strong> Paste your PocketBase URL into <code>POCKETBASE_URL</code> in <code>app.js</code> so videos &amp; comments are public to everyone.';
     bannerEl.classList.remove("hidden");
     renderHome();
     return;
   }
 
   try {
-    const app = initializeApp(firebaseConfig);
-    const auth = getAuth(app);
-    db = getFirestore(app);
+    pb = new PocketBase(POCKETBASE_URL);
+    pb.autoCancellation(false);
 
-    signInAnonymously(auth).catch((err) => {
-      console.error("Auth error:", err);
+    await loadPublicVideos();
+    isBackendReady = true;
+    statusEl.textContent = "● PocketBase Live";
+    statusEl.style.color = "#4ade80";
+
+    // Realtime subscription for public videos
+    pb.collection("videos").subscribe("*", () => {
+      loadPublicVideos();
     });
 
-    onAuthStateChanged(auth, (user) => {
-      if (user) {
-        isFirebaseReady = true;
-        statusEl.textContent = "● Public Live";
-        statusEl.style.color = "#4ade80";
-        subscribeToPublicVideos();
+    // Realtime subscription for public comments
+    pb.collection("comments").subscribe("*", (e) => {
+      if (activeVideoId && e.record.videoId === activeVideoId) {
+        loadComments(activeVideoId);
       }
     });
   } catch (err) {
-    console.error("Firebase init failed:", err);
-    statusEl.textContent = "Offline";
+    console.error("PocketBase connection failed:", err);
+    statusEl.textContent = "PocketBase Offline";
+    renderHome();
   }
 }
 
-function subscribeToPublicVideos() {
-  const videosRef = collection(db, "artifacts", APP_ID, "public", "data", "videos");
-  const q = query(videosRef, orderBy("createdAt", "desc"));
-
-  onSnapshot(q, (snapshot) => {
-    publicVideos = snapshot.docs.map((docSnap) => ({
-      id: docSnap.id,
-      isPublicDoc: true,
-      ...docSnap.data()
-    }));
-
-    if (activeVideoId) {
-      renderWatch(activeVideoId, false);
-    } else {
-      renderHome();
-    }
+async function loadPublicVideos() {
+  const records = await pb.collection("videos").getFullList({
+    sort: "-created"
   });
+
+  publicVideos = records.map((r) => ({
+    ...r,
+    isPublicDoc: true
+  }));
+
+  if (activeVideoId) {
+    renderWatch(activeVideoId, false);
+  } else {
+    renderHome();
+  }
 }
 
 // =========================================================
@@ -227,10 +213,6 @@ function subscribeToPublicVideos() {
 // =========================================================
 function renderHome() {
   activeVideoId = null;
-  if (unsubscribeComments) {
-    unsubscribeComments();
-    unsubscribeComments = null;
-  }
 
   document.getElementById("homeView").classList.remove("hidden");
   document.getElementById("watchView").classList.add("hidden");
@@ -281,10 +263,11 @@ async function openVideo(videoId) {
   const video = getAllVideos().find((v) => v.id === videoId);
   if (!video) return;
 
-  // Increment public view counter in Firestore
-  if (isFirebaseReady && video.isPublicDoc) {
-    const vidRef = doc(db, "artifacts", APP_ID, "public", "data", "videos", video.id);
-    updateDoc(vidRef, { views: increment(1) }).catch(() => {});
+  // Increment public view counter in PocketBase
+  if (isBackendReady && video.isPublicDoc) {
+    pb.collection("videos")
+      .update(video.id, { "views+": 1 })
+      .catch(() => {});
   } else {
     video.views = (video.views || 0) + 1;
   }
@@ -294,7 +277,7 @@ async function openVideo(videoId) {
   window.scrollTo({ top: 0, behavior: "smooth" });
 
   renderWatch(videoId, true);
-  listenToComments(videoId);
+  loadComments(videoId);
 }
 
 function renderWatch(videoId, reloadPlayer = true) {
@@ -376,35 +359,24 @@ function renderSuggestions(currentId) {
 }
 
 // =========================================================
-// 8. PUBLIC COMMENTS
+// 8. PUBLIC COMMENTS (PocketBase `comments` collection)
 // =========================================================
-function listenToComments(videoId) {
-  if (unsubscribeComments) {
-    unsubscribeComments();
-    unsubscribeComments = null;
-  }
-
+async function loadComments(videoId) {
   currentComments = [];
   renderComments();
 
-  if (!isFirebaseReady) return;
+  if (!isBackendReady) return;
 
-  const commentsRef = collection(
-    db,
-    "artifacts",
-    APP_ID,
-    "public",
-    "data",
-    "videos",
-    videoId,
-    "comments"
-  );
-  const q = query(commentsRef, orderBy("createdAt", "desc"));
-
-  unsubscribeComments = onSnapshot(q, (snap) => {
-    currentComments = snap.docs.map((d) => d.data());
+  try {
+    const records = await pb.collection("comments").getFullList({
+      filter: pb.filter("videoId = {:vid}", { vid: videoId }),
+      sort: "-created"
+    });
+    currentComments = records;
     renderComments();
-  });
+  } catch (err) {
+    console.error("Failed to load comments:", err);
+  }
 }
 
 function renderComments() {
@@ -431,21 +403,12 @@ function renderComments() {
   });
 }
 
-function escapeHtml(str) {
-  return String(str || "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
 // =========================================================
 // 9. EVENT LISTENERS
 // =========================================================
 document.addEventListener("DOMContentLoaded", () => {
   initBackend();
 
-  // Logo -> Home
   document.getElementById("logoHome").addEventListener("click", (e) => {
     e.preventDefault();
     activeFilter = "all";
@@ -455,12 +418,10 @@ document.addEventListener("DOMContentLoaded", () => {
     renderHome();
   });
 
-  // Toggle Left Guide
   document.getElementById("guideToggleBtn").addEventListener("click", () => {
     document.getElementById("leftGuide").classList.toggle("collapsed");
   });
 
-  // Left Guide Categories & Channels
   document.querySelectorAll(".guide-item[data-filter]").forEach((btn) => {
     btn.addEventListener("click", () => {
       document.querySelectorAll(".guide-item").forEach((b) => b.classList.remove("active"));
@@ -480,7 +441,6 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
-  // Search & Sort
   document.getElementById("searchForm").addEventListener("submit", (e) => {
     e.preventDefault();
     searchQuery = document.getElementById("searchInput").value;
@@ -492,7 +452,6 @@ document.addEventListener("DOMContentLoaded", () => {
     renderHome();
   });
 
-  // Watch Page Controls
   document.getElementById("showMoreBtn").addEventListener("click", () => {
     const desc = document.getElementById("watchDescription");
     const btn = document.getElementById("showMoreBtn");
@@ -514,10 +473,8 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("likeBtn").addEventListener("click", () => {
     const video = getAllVideos().find((v) => v.id === activeVideoId);
     if (!video) return;
-    if (isFirebaseReady && video.isPublicDoc) {
-      updateDoc(doc(db, "artifacts", APP_ID, "public", "data", "videos", video.id), {
-        likes: increment(1)
-      });
+    if (isBackendReady && video.isPublicDoc) {
+      pb.collection("videos").update(video.id, { "likes+": 1 });
     } else {
       video.likes = (video.likes || 0) + 1;
       renderWatch(activeVideoId, false);
@@ -527,10 +484,8 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("dislikeBtn").addEventListener("click", () => {
     const video = getAllVideos().find((v) => v.id === activeVideoId);
     if (!video) return;
-    if (isFirebaseReady && video.isPublicDoc) {
-      updateDoc(doc(db, "artifacts", APP_ID, "public", "data", "videos", video.id), {
-        dislikes: increment(1)
-      });
+    if (isBackendReady && video.isPublicDoc) {
+      pb.collection("videos").update(video.id, { "dislikes+": 1 });
     } else {
       video.dislikes = (video.dislikes || 0) + 1;
       renderWatch(activeVideoId, false);
@@ -552,22 +507,12 @@ document.addEventListener("DOMContentLoaded", () => {
       year: "numeric"
     });
 
-    if (isFirebaseReady) {
-      const commentsRef = collection(
-        db,
-        "artifacts",
-        APP_ID,
-        "public",
-        "data",
-        "videos",
-        activeVideoId,
-        "comments"
-      );
-      await addDoc(commentsRef, {
+    if (isBackendReady) {
+      await pb.collection("comments").create({
+        videoId: activeVideoId,
         author,
         text,
-        dateText,
-        createdAt: serverTimestamp()
+        dateText
       });
     } else {
       currentComments.unshift({ author, text, dateText });
@@ -630,15 +575,11 @@ document.addEventListener("DOMContentLoaded", () => {
       description
     };
 
-    if (isFirebaseReady) {
-      const videosRef = collection(db, "artifacts", APP_ID, "public", "data", "videos");
-      await addDoc(videosRef, {
-        ...newVideo,
-        createdAt: serverTimestamp()
-      });
+    if (isBackendReady) {
+      await pb.collection("videos").create(newVideo);
     } else {
       publicVideos.unshift({
-        id: "local-session-" + Date.now(),
+        id: "session-" + Date.now(),
         ...newVideo
       });
       renderHome();
