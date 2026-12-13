@@ -1,4 +1,5 @@
 import PocketBase from "https://cdn.jsdelivr.net/npm/pocketbase@0.29.0/dist/pocketbase.es.mjs";
+const PlayCast = "playcast-1";
 
 // =========================================================
 // 1. CONFIGURE POCKETBASE & DISQUS
