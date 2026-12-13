@@ -1,5 +1,4 @@
 import PocketBase from "https://cdn.jsdelivr.net/npm/pocketbase@0.29.0/dist/pocketbase.es.mjs";
-const PlayCast = "playcast-1";
 
 // =========================================================
 // 1. CONFIGURE POCKETBASE & DISQUS
@@ -7,7 +6,7 @@ const PlayCast = "playcast-1";
 const POCKETBASE_URL = "http://127.0.0.1:8090";
 
 // Replace with your Disqus shortname (from disqus.com -> Create a site)
-const DISQUS_SHORTNAME = "";
+const DISQUS_SHORTNAME = "playcast-1";
 
 // =========================================================
 // 2. APP STATE (Zero localStorage, zero seed videos)
